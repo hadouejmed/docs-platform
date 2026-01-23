@@ -18,7 +18,7 @@ public class ValidationResult {
     }
 
     public static ValidationResult failed(List<ValidationError> errors) {
-        return new ValidationResult(false, errors);
+        return new ValidationResult(false, List.copyOf(errors));
     }
 
     public boolean isValid() {
