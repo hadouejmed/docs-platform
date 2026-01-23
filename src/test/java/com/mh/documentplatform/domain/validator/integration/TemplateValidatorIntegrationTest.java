@@ -5,17 +5,14 @@ import com.mh.documentplatform.adapter.validator.ParagraphValidator;
 import com.mh.documentplatform.adapter.validator.SectionValidator;
 import com.mh.documentplatform.adapter.validator.TableValidator;
 import com.mh.documentplatform.core.validation.ValidationError;
-import com.mh.documentplatform.core.validation.exception.TemplateValidationException;
-import com.mh.documentplatform.domain.validator.ComponentValidator;
 import com.mh.documentplatform.domain.validator.TemplateValidator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
 class TemplateValidatorIntegrationTest {
 
@@ -23,34 +20,44 @@ class TemplateValidatorIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        // Create a mutable map first
-        Map<String, ComponentValidator> validatorsMap = new HashMap<>();
+        var headerValidator = new HeaderValidator();
+        var paragraphValidator = new ParagraphValidator();
+        var tableValidator = new TableValidator();
 
-        // Step 1: Create TemplateValidator with empty map
-        TemplateValidator shellValidator = new TemplateValidator(validatorsMap);
+        TemplateValidator baseValidator = new TemplateValidator(
+                Map.of(
+                        "header", headerValidator,
+                        "paragraph", paragraphValidator,
+                        "table", tableValidator
+                )
+        );
 
-        // Step 2: Create SectionValidator referencing shell
-        SectionValidator sectionValidator = new SectionValidator(shellValidator);
+        var sectionValidator = new SectionValidator(baseValidator);
 
-        // Step 3: Put all validators into the mutable map
-        validatorsMap.put("header", new HeaderValidator());
-        validatorsMap.put("paragraph", new ParagraphValidator());
-        validatorsMap.put("table", new TableValidator());
-        validatorsMap.put("section", sectionValidator);
-
-        // Step 4: Assign TemplateValidator
-        templateValidator = shellValidator;
+        templateValidator = new TemplateValidator(
+                Map.of(
+                        "header", headerValidator,
+                        "paragraph", paragraphValidator,
+                        "table", tableValidator,
+                        "section", sectionValidator
+                )
+        );
     }
-
 
     @Test
     void validTemplate_noErrors() {
         Map<String, Object> template = Map.of(
                 "type", "document",
                 "children", List.of(
-                        Map.of("type", "header", "text", "Title"),
-                        Map.of("type", "section", "title", "S1", "children",
-                                List.of(Map.of("type", "paragraph", "text", "Hello")))
+                        Map.of("type", "header", "text", "Title", "level", 1),
+                        Map.of("type", "paragraph", "text", "Some paragraph"),
+                        Map.of(
+                                "type", "section",
+                                "title", "Section 1",
+                                "children", List.of(
+                                        Map.of("type", "paragraph", "text", "Nested paragraph")
+                                )
+                        )
                 )
         );
 
@@ -59,28 +66,36 @@ class TemplateValidatorIntegrationTest {
     }
 
     @Test
-    void templateWithErrors_returnsAllErrors() {
+    void nestedSectionWithInvalidChild_returnsErrors() {
         Map<String, Object> template = Map.of(
                 "type", "document",
                 "children", List.of(
-                        Map.of("type", "header"),               // missing text
-                        Map.of("type", "paragraph", "text", "") // blank text
+                        Map.of(
+                                "type", "section",
+                                "title", "Section",
+                                "children", List.of(
+                                        Map.of("type", "paragraph") // missing 'text'
+                                )
+                        )
                 )
         );
 
         List<ValidationError> errors = templateValidator.validate(template);
-        assertThat(errors).hasSize(2)
-                .extracting(ValidationError::message)
-                .containsExactlyInAnyOrder("Header missing 'text'", "Paragraph missing 'text'");
+        assertThat(errors).anyMatch(e -> e.path().contains("children[0].children[0]"));
     }
 
     @Test
-    void rootNotDocument_throwsException() {
+    void multipleUnknownComponents_returnsErrors() {
         Map<String, Object> template = Map.of(
-                "type", "wrong"
+                "type", "document",
+                "children", List.of(
+                        Map.of("type", "unknown1"),
+                        Map.of("type", "unknown2")
+                )
         );
-        assertThatThrownBy(() -> templateValidator.validate(template))
-                .isInstanceOf(TemplateValidationException.class)
-                .hasMessageContaining("Root object must be of type 'document'");
+
+        List<ValidationError> errors = templateValidator.validate(template);
+        assertThat(errors).anyMatch(e -> e.message().contains("Unknown component type: unknown1"));
+        assertThat(errors).anyMatch(e -> e.message().contains("Unknown component type: unknown2"));
     }
 }

@@ -11,14 +11,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/**
- * UnifiedValidator combines:
- * 1️⃣ JSON Schema validation (Draft-7)
- * 2️⃣ Component-level DSL validation (TemplateValidator)
- * and merges all errors into a single ValidationResult.
- *
- * Exceptions are thrown only for unexpected system failures (e.g., parsing errors).
- */
 public class UnifiedValidator {
 
     private final JsonSchemaDataValidator jsonSchemaValidator;
@@ -45,7 +37,7 @@ public class UnifiedValidator {
      *
      * @param templateNode the template to validate
      * @return ValidationResult containing all errors
-     * @throws TemplateValidationException for unexpected system issues
+     * @throws TemplateValidationException only for system-level failures
      */
     public ValidationResult validate(JsonNode templateNode) {
         if (templateNode == null) {
@@ -68,13 +60,9 @@ public class UnifiedValidator {
             throw new TemplateValidationException("Failed to convert JSON node to Map: " + e.getMessage(), e);
         }
 
-        // 3️⃣ Component-level validation
-        try {
-            List<ValidationError> componentErrors = templateValidator.validate(templateMap);
-            allErrors.addAll(componentErrors);
-        } catch (Exception e) {
-            throw new TemplateValidationException("Unexpected error during component validation", e);
-        }
+        // 3️⃣ Component-level validation (all errors returned, no exceptions)
+        List<ValidationError> componentErrors = templateValidator.validate(templateMap);
+        allErrors.addAll(componentErrors);
 
         // 4️⃣ Return merged result
         return allErrors.isEmpty() ? ValidationResult.ok() : ValidationResult.failed(allErrors);

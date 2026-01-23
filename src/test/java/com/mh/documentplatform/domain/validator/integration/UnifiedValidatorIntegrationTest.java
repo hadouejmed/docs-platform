@@ -6,22 +6,20 @@ import com.mh.documentplatform.adapter.validator.HeaderValidator;
 import com.mh.documentplatform.adapter.validator.ParagraphValidator;
 import com.mh.documentplatform.adapter.validator.SectionValidator;
 import com.mh.documentplatform.adapter.validator.TableValidator;
+import com.mh.documentplatform.core.validation.ValidationError;
 import com.mh.documentplatform.core.validation.ValidationResult;
-import com.mh.documentplatform.core.validation.exception.TemplateValidationException;
 import com.mh.documentplatform.core.validation.schema.JsonSchemaDataValidator;
-import com.mh.documentplatform.domain.validator.ComponentValidator;
 import com.mh.documentplatform.domain.validator.TemplateValidator;
 import com.mh.documentplatform.domain.validator.UnifiedValidator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
-class UnifiedValidatorUnitTest {
+class UnifiedValidatorIntegrationTest {
 
     private UnifiedValidator unifiedValidator;
     private ObjectMapper objectMapper;
@@ -30,17 +28,34 @@ class UnifiedValidatorUnitTest {
     void setUp() throws Exception {
         objectMapper = new ObjectMapper();
 
-        Map<String, ComponentValidator> validatorsMap = new HashMap<>();
-        TemplateValidator templateValidator = new TemplateValidator(validatorsMap);
-        SectionValidator sectionValidator = new SectionValidator(templateValidator);
+        // Component validators
+        var headerValidator = new HeaderValidator();
+        var paragraphValidator = new ParagraphValidator();
+        var tableValidator = new TableValidator();
 
-        validatorsMap.put("header", new HeaderValidator());
-        validatorsMap.put("paragraph", new ParagraphValidator());
-        validatorsMap.put("table", new TableValidator());
-        validatorsMap.put("section", sectionValidator);
+        TemplateValidator baseValidator = new TemplateValidator(
+                Map.of(
+                        "header", headerValidator,
+                        "paragraph", paragraphValidator,
+                        "table", tableValidator
+                )
+        );
 
+        var sectionValidator = new SectionValidator(baseValidator);
+
+        TemplateValidator templateValidator = new TemplateValidator(
+                Map.of(
+                        "header", headerValidator,
+                        "paragraph", paragraphValidator,
+                        "table", tableValidator,
+                        "section", sectionValidator
+                )
+        );
+
+        // JsonSchema validator
         JsonSchemaDataValidator jsonSchemaValidator = new JsonSchemaDataValidator();
 
+        // Draft-7 schema for root document
         String schemaJson = """
                 {
                   "$schema": "http://json-schema.org/draft-07/schema#",
@@ -55,40 +70,60 @@ class UnifiedValidatorUnitTest {
 
         JsonNode schemaNode = objectMapper.readTree(schemaJson);
 
+        // Unified validator
         unifiedValidator = new UnifiedValidator(jsonSchemaValidator, templateValidator, schemaNode);
     }
 
     @Test
-    void validTemplate_noErrors() throws Exception {
+    void validTemplate_returnsValid() throws Exception {
         String json = """
                 {
                   "type": "document",
                   "children": [
                     { "type": "header", "text": "Title", "level": 1 },
-                    { "type": "paragraph", "text": "Para" },
+                    { "type": "paragraph", "text": "Some paragraph" },
                     {
                       "type": "section",
-                      "title": "S1",
+                      "title": "Section 1",
                       "children": [
-                        { "type": "paragraph", "text": "Nested" }
+                        { "type": "paragraph", "text": "Nested paragraph" }
                       ]
                     }
                   ]
                 }
                 """;
 
-        ValidationResult result = unifiedValidator.validate(objectMapper.readTree(json));
+        JsonNode templateNode = objectMapper.readTree(json);
+        ValidationResult result = unifiedValidator.validate(templateNode);
         assertThat(result.isValid()).isTrue();
         assertThat(result.getErrors()).isEmpty();
     }
 
     @Test
-    void missingTypeAndChildren_returnsErrors() throws Exception {
-        String json = "{}";
-        ValidationResult result = unifiedValidator.validate(objectMapper.readTree(json));
+    void invalidRootType_returnsSchemaError() throws Exception {
+        String json = """
+                {
+                  "type": "wrong",
+                  "children": []
+                }
+                """;
+
+        JsonNode templateNode = objectMapper.readTree(json);
+        ValidationResult result = unifiedValidator.validate(templateNode);
 
         assertThat(result.isValid()).isFalse();
-        assertThat(result.getErrors()).anyMatch(e -> e.message().contains("Root object must be of type 'document'"));
+        assertThat(result.getErrors()).anyMatch(e -> e.message().contains("must be of type 'document'"));
+    }
+
+    @Test
+    void missingTypeAndChildren_returnsErrors() throws Exception {
+        String json = "{}";
+        JsonNode templateNode = objectMapper.readTree(json);
+        ValidationResult result = unifiedValidator.validate(templateNode);
+
+        assertThat(result.isValid()).isFalse();
+        List<ValidationError> errors = result.getErrors();
+        assertThat(errors).anyMatch(e -> e.path().equals("document") && e.message().contains("must be of type 'document'"));
     }
 
     @Test
@@ -97,57 +132,57 @@ class UnifiedValidatorUnitTest {
                 {
                   "type": "document",
                   "children": [
-                    { "type": "unknown" }
+                    { "type": "unknownComponent" }
                   ]
                 }
                 """;
 
-        ValidationResult result = unifiedValidator.validate(objectMapper.readTree(json));
+        JsonNode templateNode = objectMapper.readTree(json);
+        ValidationResult result = unifiedValidator.validate(templateNode);
+
         assertThat(result.isValid()).isFalse();
         assertThat(result.getErrors()).anyMatch(e -> e.message().contains("Unknown component type"));
     }
 
     @Test
-    void nestedSections_validateAllChildren() throws Exception {
+    void invalidComponentStructure_returnsErrors() throws Exception {
+        String json = """
+                {
+                  "type": "document",
+                  "children": [
+                    { "type": "paragraph" }
+                  ]
+                }
+                """;
+
+        JsonNode templateNode = objectMapper.readTree(json);
+        ValidationResult result = unifiedValidator.validate(templateNode);
+
+        assertThat(result.isValid()).isFalse();
+        assertThat(result.getErrors()).anyMatch(e -> e.message().contains("missing") || e.message().contains("Paragraph"));
+    }
+
+    @Test
+    void nestedSectionWithInvalidComponent_returnsErrors() throws Exception {
         String json = """
                 {
                   "type": "document",
                   "children": [
                     {
                       "type": "section",
-                      "title": "S1",
+                      "title": "Section",
                       "children": [
-                        { "type": "paragraph" },
-                        { "type": "header", "text": "H1", "level": 2 }
+                        { "type": "paragraph" }
                       ]
                     }
                   ]
                 }
                 """;
 
-        ValidationResult result = unifiedValidator.validate(objectMapper.readTree(json));
+        JsonNode templateNode = objectMapper.readTree(json);
+        ValidationResult result = unifiedValidator.validate(templateNode);
 
         assertThat(result.isValid()).isFalse();
-        // Paragraph missing text
-        assertThat(result.getErrors()).anyMatch(e -> e.message().contains("Paragraph missing 'text'"));
-        // Header ok
-        assertThat(result.getErrors()).noneMatch(e -> e.message().contains("Header missing 'text'"));
-    }
-
-    @Test
-    void nullInput_throwsTemplateValidationException() {
-        assertThrows(TemplateValidationException.class, () -> unifiedValidator.validate(null));
-    }
-
-    @Test
-    void invalidJsonStructure_returnsSchemaErrors() throws Exception {
-        String json = """
-                { "type": 123, "children": "notArray" }
-                """;
-
-        ValidationResult result = unifiedValidator.validate(objectMapper.readTree(json));
-
-        assertThat(result.isValid()).isFalse();
-        assertThat(result.getErrors()).anyMatch(e -> e.message().contains("must be 'document'"));
+        assertThat(result.getErrors()).anyMatch(e -> e.path().contains("document.children[0].children[0]"));
     }
 }

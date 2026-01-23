@@ -15,22 +15,31 @@ public class TemplateValidator {
         this.validators = validators;
     }
 
+    /**
+     * Validate a template represented as a Map.
+     * All validation errors are returned in the list.
+     *
+     * @param template the template map
+     * @return list of validation errors (empty if valid)
+     */
     public List<ValidationError> validate(Map<String, Object> template) {
+        List<ValidationError> errors = new ArrayList<>();
         if (template == null) {
-            throw new TemplateValidationException("Template cannot be null");
+            errors.add(new ValidationError("document", "Template cannot be null"));
+            return errors;
         }
 
         Object typeObj = template.get("type");
         if (!"document".equals(typeObj)) {
-            throw new TemplateValidationException("Root object must be of type 'document'");
+            errors.add(new ValidationError("document", "Root object must be of type 'document'"));
+            return errors;
         }
 
         Object childrenObj = template.get("children");
         if (!(childrenObj instanceof List<?> childrenList)) {
-            throw new TemplateValidationException("Root 'children' must be an array");
+            errors.add(new ValidationError("document", "Root 'children' must be an array"));
+            return errors;
         }
-
-        List<ValidationError> errors = new ArrayList<>();
 
         for (int i = 0; i < childrenList.size(); i++) {
             Object childObj = childrenList.get(i);
@@ -41,13 +50,7 @@ public class TemplateValidator {
 
             @SuppressWarnings("unchecked")
             Map<String, Object> child = (Map<String, Object>) childMap;
-
-            try {
-                validateComponent(child, "document.children[" + i + "]", errors);
-            } catch (TemplateValidationException e) {
-                // Convert structural exception in child to a ValidationError
-                errors.add(new ValidationError("document.children[" + i + "]", e.getMessage()));
-            }
+            validateComponent(child, "document.children[" + i + "]", errors);
         }
 
         return errors;
