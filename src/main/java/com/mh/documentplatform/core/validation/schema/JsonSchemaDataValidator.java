@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mh.documentplatform.core.validation.ValidationError;
 import com.mh.documentplatform.core.validation.ValidationResult;
+import com.mh.documentplatform.core.validation.exception.SchemaValidationException;
 import com.networknt.schema.Error;
 import com.networknt.schema.InputFormat;
 import com.networknt.schema.Schema;
@@ -17,29 +18,30 @@ public class JsonSchemaDataValidator {
     private final SchemaRegistry schemaRegistry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_7);
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    /**
-     * Validates dataNode against schemaNode.
-     */
     public ValidationResult validate(JsonNode schemaNode, JsonNode dataNode) {
         try {
             String schemaContent = objectMapper.writeValueAsString(schemaNode);
             Schema schema = schemaRegistry.getSchema(schemaContent);
             schema.initializeValidators();
-
             List<Error> errors = schema.validate(dataNode.toString(), InputFormat.JSON);
 
-            if (errors.isEmpty()) return ValidationResult.ok();
+            if (errors.isEmpty()) {
+                return ValidationResult.ok();
+            }
 
             List<ValidationError> validationErrors = errors.stream()
-                    .map(err -> new ValidationError(err.getInstanceLocation().toString(), err.getMessage()))
+                    .map(error -> new ValidationError(
+                            error.getInstanceLocation().toString(),
+                            error.getMessage()
+                    ))
                     .toList();
 
             return ValidationResult.failed(validationErrors);
 
-        } catch (Exception e) {
-            return ValidationResult.failed(List.of(
-                    new ValidationError("/schema", "Failed to load or parse schema: " + e.getMessage())
-            ));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new SchemaValidationException("Failed to parse schema JSON", e);
+        } catch (com.networknt.schema.SchemaException e) {
+            throw new SchemaValidationException("Invalid schema", e);
         }
     }
 }

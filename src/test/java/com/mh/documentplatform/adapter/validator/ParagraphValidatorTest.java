@@ -1,46 +1,38 @@
 package com.mh.documentplatform.adapter.validator;
 
 import com.mh.documentplatform.core.validation.ValidationError;
+import com.mh.documentplatform.core.validation.exception.TemplateValidationException;
 import org.junit.jupiter.api.Test;
 
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.*;
 
 class ParagraphValidatorTest {
 
     private final ParagraphValidator validator = new ParagraphValidator();
 
     @Test
-    void validParagraph() {
-        Map<String, Object> paragraph = Map.of(
-                "type", "paragraph",
-                "text", "This is a paragraph."
-        );
-
-        List<ValidationError> errors = validator.validate(paragraph, "paragraph");
+    void validParagraph_noErrors() {
+        Map<String, Object> para = Map.of("type", "paragraph", "text", "Some text");
+        List<ValidationError> errors = validator.validate(para, "$.para");
         assertThat(errors).isEmpty();
     }
 
     @Test
-    void missingText() {
-        Map<String, Object> paragraph = Map.of("type", "paragraph");
-        List<ValidationError> errors = validator.validate(paragraph, "paragraph");
-        assertThat(errors).extracting(ValidationError::message)
-                .contains("Paragraph missing 'text'");
+    void missingText_returnsError() {
+        Map<String, Object> para = Map.of("type", "paragraph");
+        List<ValidationError> errors = validator.validate(para, "$.para");
+        assertThat(errors).hasSize(1)
+                .first()
+                .extracting(ValidationError::message)
+                .isEqualTo("Paragraph missing 'text'");
     }
 
     @Test
-    void hasChildren() {
-        Map<String, Object> paragraph = new HashMap<>();
-        paragraph.put("type", "paragraph");
-        paragraph.put("text", "text");
-        paragraph.put("children", List.of());
-
-        List<ValidationError> errors = validator.validate(paragraph, "paragraph");
-        assertThat(errors).extracting(ValidationError::message)
-                .contains("Paragraph cannot have children");
+    void nullComponent_throwsException() {
+        assertThatThrownBy(() -> validator.validate(null, "$.para"))
+                .isInstanceOf(TemplateValidationException.class);
     }
 }

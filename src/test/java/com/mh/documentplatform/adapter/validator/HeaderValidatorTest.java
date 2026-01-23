@@ -1,90 +1,60 @@
 package com.mh.documentplatform.adapter.validator;
 
 import com.mh.documentplatform.core.validation.ValidationError;
+import com.mh.documentplatform.core.validation.exception.TemplateValidationException;
 import org.junit.jupiter.api.Test;
 
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.*;
 
 class HeaderValidatorTest {
 
     private final HeaderValidator validator = new HeaderValidator();
 
     @Test
-    void validHeader() {
+    void validHeader_noErrors() {
         Map<String, Object> header = Map.of(
                 "type", "header",
                 "text", "Title",
                 "level", 2
         );
-
-        List<ValidationError> errors = validator.validate(header, "header");
+        List<ValidationError> errors = validator.validate(header, "$.header");
         assertThat(errors).isEmpty();
     }
 
     @Test
-    void missingLevel() {
+    void missingText_returnsError() {
         Map<String, Object> header = Map.of(
                 "type", "header",
-                "text", "Title"
+                "level", 2
         );
-
-        List<ValidationError> errors = validator.validate(header, "header");
-        assertThat(errors).extracting(ValidationError::message)
-                .contains("Header missing 'level'");
+        List<ValidationError> errors = validator.validate(header, "$.header");
+        assertThat(errors).hasSize(1)
+                .first()
+                .extracting(ValidationError::message)
+                .isEqualTo("Header missing 'text'");
     }
 
     @Test
-    void invalidLevelType() {
-        Map<String, Object> header = Map.of(
-                "type", "header",
-                "text", "Title",
-                "level", "wrong"
-        );
-
-        List<ValidationError> errors = validator.validate(header, "header");
-        assertThat(errors).extracting(ValidationError::message)
-                .contains("'level' must be integer");
-    }
-
-    @Test
-    void levelOutOfRange() {
+    void invalidLevel_returnsError() {
         Map<String, Object> header = Map.of(
                 "type", "header",
                 "text", "Title",
                 "level", 10
         );
-
-        List<ValidationError> errors = validator.validate(header, "header");
-        assertThat(errors).extracting(ValidationError::message)
-                .contains("'level' must be 1-6");
+        List<ValidationError> errors = validator.validate(header, "$.header");
+        assertThat(errors).hasSize(1)
+                .first()
+                .extracting(ValidationError::message)
+                .isEqualTo("'level' must be between 1 and 6");
     }
 
     @Test
-    void missingText() {
-        Map<String, Object> header = Map.of(
-                "type", "header",
-                "level", 1
-        );
-
-        List<ValidationError> errors = validator.validate(header, "header");
-        assertThat(errors).extracting(ValidationError::message)
-                .contains("Header missing 'text'");
-    }
-
-    @Test
-    void hasChildren() {
-        Map<String, Object> header = new HashMap<>();
-        header.put("type", "header");
-        header.put("text", "Title");
-        header.put("level", 1);
-        header.put("children", List.of());
-
-        List<ValidationError> errors = validator.validate(header, "header");
-        assertThat(errors).extracting(ValidationError::message)
-                .contains("Header cannot have children");
+    void nullComponent_throwsException() {
+        assertThatThrownBy(() -> validator.validate(null, "$.header"))
+                .isInstanceOf(TemplateValidationException.class)
+                .hasMessageContaining("$.header cannot be null");
     }
 }

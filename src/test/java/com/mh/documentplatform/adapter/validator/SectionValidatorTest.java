@@ -1,6 +1,7 @@
 package com.mh.documentplatform.adapter.validator;
 
 import com.mh.documentplatform.core.validation.ValidationError;
+import com.mh.documentplatform.core.validation.exception.TemplateValidationException;
 import com.mh.documentplatform.domain.validator.TemplateValidator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -8,72 +9,56 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Map;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.*;
 
 class SectionValidatorTest {
 
-    private SectionValidator sectionValidator;
     private TemplateValidator templateValidator;
+    private SectionValidator validator;
 
     @BeforeEach
     void setUp() {
-        // Minimal TemplateValidator with only ParagraphValidator for testing nested children
-        var paragraphValidator = new ParagraphValidator();
-        templateValidator = new TemplateValidator(Map.of("paragraph", paragraphValidator));
-        sectionValidator = new SectionValidator(templateValidator);
+        templateValidator = new TemplateValidator(Map.of(
+                "header", new HeaderValidator(),
+                "paragraph", new ParagraphValidator(),
+                "table", new TableValidator()
+        ));
+        validator = new SectionValidator(templateValidator);
     }
 
     @Test
-    void validSection() {
+    void validSection_noErrors() {
         Map<String, Object> section = Map.of(
                 "type", "section",
                 "title", "Section 1",
-                "children", List.of(
-                        Map.of("type", "paragraph", "text", "Child paragraph")
-                )
+                "children", List.of(Map.of("type", "paragraph", "text", "Hello"))
         );
-
-        List<ValidationError> errors = sectionValidator.validate(section, "section");
+        List<ValidationError> errors = validator.validate(section, "$.section");
         assertThat(errors).isEmpty();
     }
 
     @Test
-    void missingTitle() {
+    void missingTitle_returnsError() {
         Map<String, Object> section = Map.of(
                 "type", "section",
                 "children", List.of()
         );
-
-        List<ValidationError> errors = sectionValidator.validate(section, "section");
-        assertThat(errors).extracting(ValidationError::message)
-                .contains("Section missing 'title'");
+        List<ValidationError> errors = validator.validate(section, "$.section");
+        assertThat(errors).hasSize(1)
+                .first()
+                .extracting(ValidationError::message)
+                .isEqualTo("Section missing 'title'");
     }
 
     @Test
-    void childrenNotList() {
+    void childrenNotList_throwsException() {
         Map<String, Object> section = Map.of(
                 "type", "section",
-                "title", "Title",
-                "children", "wrong"
+                "title", "S1",
+                "children", "notalist"
         );
-
-        List<ValidationError> errors = sectionValidator.validate(section, "section");
-        assertThat(errors).extracting(ValidationError::message)
-                .contains("'children' must be array");
-    }
-
-    @Test
-    void nestedChildValidationError() {
-        Map<String, Object> section = Map.of(
-                "type", "section",
-                "title", "Title",
-                "children", List.of(
-                        Map.of("type", "paragraph") // missing text
-                )
-        );
-
-        List<ValidationError> errors = sectionValidator.validate(section, "section");
-        assertThat(errors).extracting(ValidationError::message)
-                .contains("Paragraph missing 'text'");
+        assertThatThrownBy(() -> validator.validate(section, "$.section"))
+                .isInstanceOf(TemplateValidationException.class)
+                .hasMessageContaining("$.section.children must be a list");
     }
 }

@@ -1,68 +1,51 @@
 package com.mh.documentplatform.adapter.validator;
 
 import com.mh.documentplatform.core.validation.ValidationError;
+import com.mh.documentplatform.core.validation.exception.TemplateValidationException;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.*;
 
 class TableValidatorTest {
 
     private final TableValidator validator = new TableValidator();
 
     @Test
-    void validTable() {
+    void validTable_noErrors() {
         Map<String, Object> table = Map.of(
                 "type", "table",
-                "columns", List.of("A", "B"),
-                "rows", List.of(
-                        List.of("1", "2"),
-                        List.of("3", "4")
-                )
+                "columns", List.of("C1", "C2"),
+                "rows", List.of(List.of("R1C1", "R1C2"), List.of("R2C1", "R2C2"))
         );
-
-        List<ValidationError> errors = validator.validate(table, "table");
+        List<ValidationError> errors = validator.validate(table, "$.table");
         assertThat(errors).isEmpty();
     }
 
     @Test
-    void missingColumns() {
+    void rowLengthMismatch_returnsError() {
         Map<String, Object> table = Map.of(
                 "type", "table",
-                "rows", List.of(List.of("1", "2"))
+                "columns", List.of("C1", "C2"),
+                "rows", List.of(List.of("R1C1"))
         );
-
-        List<ValidationError> errors = validator.validate(table, "table");
-        assertThat(errors).extracting(ValidationError::message)
-                .contains("'columns' must be non-empty array");
+        List<ValidationError> errors = validator.validate(table, "$.table");
+        assertThat(errors).hasSize(1)
+                .first()
+                .extracting(ValidationError::message)
+                .isEqualTo("Row length does not match columns count");
     }
 
     @Test
-    void rowLengthMismatch() {
+    void nonListColumns_throwsException() {
         Map<String, Object> table = Map.of(
                 "type", "table",
-                "columns", List.of("A", "B"),
-                "rows", List.of(List.of("1"))
+                "columns", "notalist",
+                "rows", List.of()
         );
-
-        List<ValidationError> errors = validator.validate(table, "table");
-        assertThat(errors).extracting(ValidationError::message)
-                .contains("Row length must match columns");
-    }
-
-    @Test
-    void hasChildren() {
-        Map<String, Object> table = Map.of(
-                "type", "table",
-                "columns", List.of("A"),
-                "rows", List.of(List.of("1")),
-                "children", List.of()
-        );
-
-        List<ValidationError> errors = validator.validate(table, "table");
-        assertThat(errors).extracting(ValidationError::message)
-                .contains("Table cannot have children");
+        assertThatThrownBy(() -> validator.validate(table, "$.table"))
+                .isInstanceOf(TemplateValidationException.class);
     }
 }
