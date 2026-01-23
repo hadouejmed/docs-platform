@@ -8,6 +8,7 @@ import com.mh.documentplatform.adapter.validator.SectionValidator;
 import com.mh.documentplatform.adapter.validator.TableValidator;
 import com.mh.documentplatform.core.validation.ValidationError;
 import com.mh.documentplatform.core.validation.ValidationResult;
+import com.mh.documentplatform.core.validation.exception.TemplateValidationException;
 import com.mh.documentplatform.core.validation.schema.JsonSchemaDataValidator;
 import com.mh.documentplatform.domain.validator.TemplateValidator;
 import com.mh.documentplatform.domain.validator.UnifiedValidator;
@@ -18,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class UnifiedValidatorIntegrationTest {
 
@@ -52,7 +54,7 @@ class UnifiedValidatorIntegrationTest {
                 )
         );
 
-        // JsonSchema validator
+        // JSON Schema validator
         JsonSchemaDataValidator jsonSchemaValidator = new JsonSchemaDataValidator();
 
         // Draft-7 schema for root document
@@ -95,8 +97,16 @@ class UnifiedValidatorIntegrationTest {
 
         JsonNode templateNode = objectMapper.readTree(json);
         ValidationResult result = unifiedValidator.validate(templateNode);
+
         assertThat(result.isValid()).isTrue();
         assertThat(result.getErrors()).isEmpty();
+    }
+
+    @Test
+    void nullTemplate_throwsException() {
+        assertThatThrownBy(() -> unifiedValidator.validate(null))
+                .isInstanceOf(TemplateValidationException.class)
+                .hasMessageContaining("Template node cannot be null");
     }
 
     @Test
@@ -112,18 +122,25 @@ class UnifiedValidatorIntegrationTest {
         ValidationResult result = unifiedValidator.validate(templateNode);
 
         assertThat(result.isValid()).isFalse();
-        assertThat(result.getErrors()).anyMatch(e -> e.message().contains("must be of type 'document'"));
+
+        // Schema-level error (root type)
+        assertThat(result.getErrors())
+                .anyMatch(e -> e.message().contains("must be of type 'document'"));
     }
 
     @Test
     void missingTypeAndChildren_returnsErrors() throws Exception {
         String json = "{}";
         JsonNode templateNode = objectMapper.readTree(json);
+
         ValidationResult result = unifiedValidator.validate(templateNode);
 
         assertThat(result.isValid()).isFalse();
+
+        // Schema-level error
         List<ValidationError> errors = result.getErrors();
-        assertThat(errors).anyMatch(e -> e.path().equals("document") && e.message().contains("must be of type 'document'"));
+        assertThat(errors)
+                .anyMatch(e -> e.path().equals("document") && e.message().contains("must be of type 'document'"));
     }
 
     @Test
@@ -141,7 +158,10 @@ class UnifiedValidatorIntegrationTest {
         ValidationResult result = unifiedValidator.validate(templateNode);
 
         assertThat(result.isValid()).isFalse();
-        assertThat(result.getErrors()).anyMatch(e -> e.message().contains("Unknown component type"));
+
+        // Component-level error
+        assertThat(result.getErrors())
+                .anyMatch(e -> e.message().contains("Unknown component type"));
     }
 
     @Test
@@ -159,7 +179,10 @@ class UnifiedValidatorIntegrationTest {
         ValidationResult result = unifiedValidator.validate(templateNode);
 
         assertThat(result.isValid()).isFalse();
-        assertThat(result.getErrors()).anyMatch(e -> e.message().contains("missing") || e.message().contains("Paragraph"));
+
+        // Component-level error: paragraph missing text
+        assertThat(result.getErrors())
+                .anyMatch(e -> e.message().contains("Paragraph"));
     }
 
     @Test
@@ -183,6 +206,9 @@ class UnifiedValidatorIntegrationTest {
         ValidationResult result = unifiedValidator.validate(templateNode);
 
         assertThat(result.isValid()).isFalse();
-        assertThat(result.getErrors()).anyMatch(e -> e.path().contains("document.children[0].children[0]"));
+
+        // Component-level error path inside nested section
+        assertThat(result.getErrors())
+                .anyMatch(e -> e.path().contains("document.children[0].children[0]"));
     }
 }
