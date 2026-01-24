@@ -24,6 +24,7 @@ class TemplateValidatorIntegrationTest {
         var paragraphValidator = new ParagraphValidator();
         var tableValidator = new TableValidator();
 
+        // Base validator for top-level components
         TemplateValidator baseValidator = new TemplateValidator(
                 Map.of(
                         "header", headerValidator,
@@ -32,6 +33,7 @@ class TemplateValidatorIntegrationTest {
                 )
         );
 
+        // Section validator uses base validator for its children
         var sectionValidator = new SectionValidator(baseValidator);
 
         templateValidator = new TemplateValidator(
@@ -81,7 +83,8 @@ class TemplateValidatorIntegrationTest {
         );
 
         List<ValidationError> errors = templateValidator.validate(template);
-        assertThat(errors).anyMatch(e -> e.path().contains("children[0].children[0]"));
+        assertThat(errors)
+                .anyMatch(e -> e.path().contains("children[0].children[0]"));
     }
 
     @Test
@@ -95,7 +98,9 @@ class TemplateValidatorIntegrationTest {
         );
 
         List<ValidationError> errors = templateValidator.validate(template);
-        assertThat(errors).anyMatch(e -> e.message().contains("Unknown component type: unknown1"));
-        assertThat(errors).anyMatch(e -> e.message().contains("Unknown component type: unknown2"));
+        assertThat(errors)
+                .anyMatch(e -> e.message().contains("Unknown component type: unknown1"));
+        assertThat(errors)
+                .anyMatch(e -> e.message().contains("Unknown component type: unknown2"));
     }
 }

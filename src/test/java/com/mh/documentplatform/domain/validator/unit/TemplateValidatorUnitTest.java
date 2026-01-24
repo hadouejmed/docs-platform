@@ -17,12 +17,13 @@ class TemplateValidatorUnitTest {
 
     @BeforeEach
     void setUp() {
-        // Minimal validators for unit test
+        // Minimal dummy validators
         ComponentValidator dummyValidator = (component, path) -> List.of();
         templateValidator = new TemplateValidator(
                 Map.of(
                         "header", dummyValidator,
-                        "paragraph", dummyValidator
+                        "paragraph", dummyValidator,
+                        "section", new TemplateValidator(Map.of())::validateChild // dummy section validator
                 )
         );
     }
@@ -44,7 +45,8 @@ class TemplateValidatorUnitTest {
     @Test
     void nullTemplate_returnsError() {
         List<ValidationError> errors = templateValidator.validate(null);
-        assertThat(errors).anyMatch(e -> e.path().equals("document") && e.message().contains("Template cannot be null"));
+        assertThat(errors)
+                .anyMatch(e -> e.path().equals("document") && e.message().contains("Template cannot be null"));
     }
 
     @Test
@@ -55,7 +57,8 @@ class TemplateValidatorUnitTest {
         );
 
         List<ValidationError> errors = templateValidator.validate(template);
-        assertThat(errors).anyMatch(e -> e.path().equals("document") && e.message().contains("Root object must be of type 'document'"));
+        assertThat(errors)
+                .anyMatch(e -> e.path().equals("document") && e.message().contains("Root object must be of type 'document'"));
     }
 
     @Test
@@ -68,7 +71,8 @@ class TemplateValidatorUnitTest {
         );
 
         List<ValidationError> errors = templateValidator.validate(template);
-        assertThat(errors).anyMatch(e -> e.message().contains("Missing required field 'type'"));
+        assertThat(errors)
+                .anyMatch(e -> e.message().contains("Missing required field 'type'"));
     }
 
     @Test
@@ -81,6 +85,7 @@ class TemplateValidatorUnitTest {
         );
 
         List<ValidationError> errors = templateValidator.validate(template);
-        assertThat(errors).anyMatch(e -> e.message().contains("Unknown component type"));
+        assertThat(errors)
+                .anyMatch(e -> e.message().contains("Unknown component type"));
     }
 }

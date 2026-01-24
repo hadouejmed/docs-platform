@@ -34,7 +34,6 @@ class UnifiedValidatorIntegrationTest {
         var headerValidator = new HeaderValidator();
         var paragraphValidator = new ParagraphValidator();
         var tableValidator = new TableValidator();
-
         TemplateValidator baseValidator = new TemplateValidator(
                 Map.of(
                         "header", headerValidator,
@@ -44,7 +43,6 @@ class UnifiedValidatorIntegrationTest {
         );
 
         var sectionValidator = new SectionValidator(baseValidator);
-
         TemplateValidator templateValidator = new TemplateValidator(
                 Map.of(
                         "header", headerValidator,
@@ -54,17 +52,29 @@ class UnifiedValidatorIntegrationTest {
                 )
         );
 
-        // JSON Schema validator
+        // JsonSchema validator (Draft 2020-12)
         JsonSchemaDataValidator jsonSchemaValidator = new JsonSchemaDataValidator();
 
-        // Draft-7 schema for root document
+        // Modern Draft 2020-12 schema (nested properties)
         String schemaJson = """
                 {
-                  "$schema": "http://json-schema.org/draft-07/schema#",
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
                   "type": "object",
                   "properties": {
                     "type": { "type": "string", "enum": ["document"] },
-                    "children": { "type": "array" }
+                    "children": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "type": { "type": "string" },
+                          "title": { "type": "string" },
+                          "text": { "type": "string" },
+                          "level": { "type": "integer" }
+                        },
+                        "required": ["type"]
+                      }
+                    }
                   },
                   "required": ["type", "children"]
                 }
@@ -83,7 +93,7 @@ class UnifiedValidatorIntegrationTest {
                   "type": "document",
                   "children": [
                     { "type": "header", "text": "Title", "level": 1 },
-                    { "type": "paragraph", "text": "Some paragraph" },
+                    { "type": "paragraph", "text": "Intro paragraph" },
                     {
                       "type": "section",
                       "title": "Section 1",
@@ -110,11 +120,13 @@ class UnifiedValidatorIntegrationTest {
     }
 
     @Test
-    void invalidRootType_returnsSchemaError() throws Exception {
+    void missingTypeInChild_returnsComponentError() throws Exception {
         String json = """
                 {
-                  "type": "wrong",
-                  "children": []
+                  "type": "document",
+                  "children": [
+                    { "text": "Missing type field" }
+                  ]
                 }
                 """;
 
@@ -122,25 +134,8 @@ class UnifiedValidatorIntegrationTest {
         ValidationResult result = unifiedValidator.validate(templateNode);
 
         assertThat(result.isValid()).isFalse();
-
-        // Schema-level error (root type)
         assertThat(result.getErrors())
-                .anyMatch(e -> e.message().contains("must be of type 'document'"));
-    }
-
-    @Test
-    void missingTypeAndChildren_returnsErrors() throws Exception {
-        String json = "{}";
-        JsonNode templateNode = objectMapper.readTree(json);
-
-        ValidationResult result = unifiedValidator.validate(templateNode);
-
-        assertThat(result.isValid()).isFalse();
-
-        // Schema-level error
-        List<ValidationError> errors = result.getErrors();
-        assertThat(errors)
-                .anyMatch(e -> e.path().equals("document") && e.message().contains("must be of type 'document'"));
+                .anyMatch(e -> e.path().contains("document.children[0]") && e.message().contains("Missing required field 'type'"));
     }
 
     @Test
@@ -158,31 +153,8 @@ class UnifiedValidatorIntegrationTest {
         ValidationResult result = unifiedValidator.validate(templateNode);
 
         assertThat(result.isValid()).isFalse();
-
-        // Component-level error
         assertThat(result.getErrors())
                 .anyMatch(e -> e.message().contains("Unknown component type"));
-    }
-
-    @Test
-    void invalidComponentStructure_returnsErrors() throws Exception {
-        String json = """
-                {
-                  "type": "document",
-                  "children": [
-                    { "type": "paragraph" }
-                  ]
-                }
-                """;
-
-        JsonNode templateNode = objectMapper.readTree(json);
-        ValidationResult result = unifiedValidator.validate(templateNode);
-
-        assertThat(result.isValid()).isFalse();
-
-        // Component-level error: paragraph missing text
-        assertThat(result.getErrors())
-                .anyMatch(e -> e.message().contains("Paragraph"));
     }
 
     @Test
@@ -206,9 +178,24 @@ class UnifiedValidatorIntegrationTest {
         ValidationResult result = unifiedValidator.validate(templateNode);
 
         assertThat(result.isValid()).isFalse();
-
-        // Component-level error path inside nested section
         assertThat(result.getErrors())
-                .anyMatch(e -> e.path().contains("document.children[0].children[0]"));
+                .anyMatch(e -> e.path().contains("document.children[0].children[0]") && e.message().contains("Paragraph"));
+    }
+
+    @Test
+    void invalidRootType_returnsSchemaError() throws Exception {
+        String json = """
+                {
+                  "type": "wrong",
+                  "children": []
+                }
+                """;
+
+        JsonNode templateNode = objectMapper.readTree(json);
+        ValidationResult result = unifiedValidator.validate(templateNode);
+
+        assertThat(result.isValid()).isFalse();
+        assertThat(result.getErrors())
+                .anyMatch(e -> e.message().contains("must be of type 'document'"));
     }
 }
